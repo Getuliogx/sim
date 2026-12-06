@@ -16,9 +16,9 @@ Escolha o título (filmes, séries, animes e desenhos) e o **número de rodadas*
 
 ## Modo oculto 🤫
 Ligue **Modo oculto** no painel (`/admin`, seção "Rodadas e tempo") antes de clicar em *Iniciar jogo*.
-- Durante as rodadas **nada é revelado**: nem o misterioso, nem o que o streamer escolheu (a tela só mostra "🔒 Escolha registrada").
+- Durante as rodadas **as duas imagens ficam escondidas** (seu personagem e o misterioso aparecem como "?"). Nada é revelado, nem o que o streamer escolheu.
 - No chat, `!sim` responde "@fulano você trocou!" e `!nao` responde "@fulano você não trocou!", sem revelar o misterioso. `!resultado` diz que só sai no fim.
-- Quando acabam **todas as rodadas** (ex.: 10), a tela mostra **todos os misteriosos que foram**, um card para cada rodada, com a imagem, o nome e se você trocou ou manteve.
+- Quando acabam **todas as rodadas** (ex.: 10), a tela revela **tudo de uma vez**: para cada rodada, o seu personagem, o misterioso e com qual você ficou.
 - Depois do fim, cada pessoa digita `!resultado` e o StreamElements responde "@fulano seus personagens: 1) X 2) Y ...".
 
 Para o modo oculto ficar ligado sempre (no Render grátis o painel esquece as configurações quando o serviço reinicia), crie a variável de ambiente `HIDDEN_MODE` = `1`. A versão instalada e o estado do modo oculto aparecem no topo do `/admin` e em `/health`.

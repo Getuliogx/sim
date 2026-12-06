@@ -55,17 +55,20 @@ body{overflow:hidden}
 .sub{font-size:clamp(16px,1.6vw,24px);font-weight:800;color:#c9d2e8;margin:0 0 6px}
 .finished.big{padding:10px}
 .finished.big h1{font-size:clamp(30px,4vw,56px)}
-.mgrid{margin:14px auto 0;max-height:66vh;overflow:auto;padding:4px;display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:12px;text-align:left}
+.mgrid{margin:14px auto 0;max-height:66vh;overflow:auto;padding:4px;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;text-align:left}
 .mc{position:relative;display:flex;flex-direction:column;border-radius:16px;border:2px solid #2c3855;background:#0a0f19;overflow:hidden;opacity:0;animation:mysin .6s ease both}
-.mc.swap{border-color:var(--accent)}.mc.keep{border-color:#4f86ff}
-.mc .mn{position:absolute;top:8px;left:8px;z-index:2;background:rgba(7,10,17,.88);border:1px solid #3a4768;border-radius:99px;padding:3px 9px;font-size:12px;font-weight:900}
-.mc .mi{aspect-ratio:5/4;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#2a1d52,#0b0f18 70%)}
-.mc img{width:100%;height:100%;object-fit:contain}
-.mc .mq{font-size:48px}
-.mc .mt{padding:8px 10px;border-top:1px solid #222d46}
-.mc .mt b{display:block;font-size:15px;line-height:1.15}
-.mc .mt small{display:block;margin-top:3px;font-size:12px;font-weight:800;color:#c9d2e8}
-.mc .mt small span{color:var(--muted);font-weight:700}
+.mc .mn{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:3;background:rgba(7,10,17,.9);border:1px solid #3a4768;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:900}
+.pair{display:grid;grid-template-columns:1fr 1fr}
+.sd{border:3px solid transparent;display:flex;flex-direction:column;min-width:0}
+.sd.fin{border-color:var(--good);box-shadow:inset 0 0 0 1px rgba(86,227,159,.4)}
+.sd .mi{aspect-ratio:1/1;position:relative;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#2a1d52,#0b0f18 70%);overflow:hidden}
+.sd img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.sd .mq{font-size:44px}
+.sd .nm{padding:6px 8px;border-top:1px solid #222d46;min-height:52px}
+.sd .nm small{display:block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:900}
+.sd .nm b{display:block;font-size:14px;line-height:1.1}
+.res{padding:7px 10px;font-size:13px;font-weight:800;text-align:center;border-top:1px solid #222d46}
+.res.swap{background:#2a1424;color:#ffb3e6}.res.keep{background:#10281c;color:#8cffbb}
 @keyframes rowin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes mysin{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
 @keyframes pulse{to{transform:scale(1.08)}}
@@ -118,9 +121,9 @@ function renderQuiz(){
     q.dataset.k=k;
     const step=Math.min(.9,25/Math.max(1,hist.length)),sw=hist.filter(h=>h.swapped).length;
     const pic=(src,alt)=>src?`<img src="${esc(src)}" alt="${esc(alt)}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'mq',textContent:'🎭'}))">`:'<div class="mq">🎭</div>';
-    q.innerHTML=`<div class="finished big"><div style="width:100%"><div class="eyebrow">Modo oculto • revelação final</div><h1>Os misteriosos eram… 👀</h1>
+    q.innerHTML=`<div class="finished big"><div style="width:100%"><div class="eyebrow">Modo oculto • revelação final</div><h1>Hora da revelação! 👀</h1>
       <p class="sub">Você trocou <b>${sw}</b> e não trocou <b>${hist.length-sw}</b> de ${hist.length} rodadas</p>
-      <div class="mgrid">${hist.map((h,i)=>`<div class="mc ${h.swapped?'swap':'keep'}" style="animation-delay:${(i*step).toFixed(2)}s"><div class="mn">${i+1}</div><div class="mi">${pic(h.mysteryImage,h.mystery)}</div><div class="mt"><b>${esc(h.mystery)}</b><small>${h.swapped?'🔄 você TROCOU':'✋ você NÃO trocou'} <span>(tinha ${esc(h.held)})</span></small></div></div>`).join('')}</div></div></div>`;
+      <div class="mgrid">${hist.map((h,i)=>{const side=(img,name,tag,fin)=>`<div class="sd ${fin?'fin':''}"><div class="mi">${pic(img,name)}</div><div class="nm"><small>${tag}</small><b>${esc(name)}</b></div></div>`;return `<div class="mc" style="animation-delay:${(i*step).toFixed(2)}s"><div class="mn">${i+1}</div><div class="pair">${side(h.heldImage,h.held,'Seu personagem',!h.swapped)}${side(h.mysteryImage,h.mystery,'Misterioso',h.swapped)}</div><div class="res ${h.swapped?'swap':'keep'}">${h.swapped?'🔄 Trocou e ficou com':'✋ Não trocou, ficou com'} <b>${esc(h.swapped?h.mystery:h.held)}</b></div></div>`}).join('')}</div></div></div></div>`;
     return;
   }
   if(s.phase==='finished'){
@@ -153,8 +156,8 @@ function renderQuiz(){
     <div class="timer" id="timer">${revealed?'⏱':locked?'🔒':remaining()}</div></div>
   <div class="bar"><i id="bar" style="width:${revealed||locked?0:100*remaining()/total()}%"></i></div>
   <div class="cards">
-    <div class="card ${heldFinal?'final':''}"><div class="tag">Seu personagem</div><div class="img">${img(x.held.image,x.held.name)}</div>
-      <div class="info"><div class="name">${esc(x.held.name)}</div></div></div>
+    <div class="card ${hid?'mystery':''} ${heldFinal?'final':''}"><div class="tag">Seu personagem</div><div class="img">${hid?'<div class="qmark">?</div>':img(x.held.image,x.held.name)}</div>
+      <div class="info"><div class="name">${hid?'???':esc(x.held.name)}</div></div></div>
     <div class="vs">VS</div>
     <div class="card mystery ${revealed?'revealed':''} ${mysFinal?'final':''}"><div class="tag">${revealed?'Era este!':'Misterioso'}</div>
       <div class="img">${revealed&&x.mystery?img(x.mystery.image,x.mystery.name):'<div class="qmark">?</div>'}</div>

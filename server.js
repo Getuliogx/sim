@@ -230,7 +230,8 @@ function publicState(){
     revealEndsAt:state.revealEndsAt,
     question:q&&q.held?{
       prompt:'Quer trocar pelo personagem misterioso?',
-      held:{name:q.held.name,image:q.held.image},
+      // Modo oculto: o personagem do jogador também só sai do servidor no fim do jogo.
+      held:state.hiddenMode&&state.phase!=='finished'?{name:'???',image:''}:{name:q.held.name,image:q.held.image},
       // O misterioso só sai do servidor na revelação.
       mystery:revealed&&q.mystery?{name:q.mystery.name,image:q.mystery.image}:null,
       result:revealed?state.roundResult:null
@@ -308,7 +309,7 @@ function submitAnswer(user, rawAnswer, source='external', opts={}){
   if(!pair) return {accepted:false,reason:'no-question',text:`@${user} não tem rodada aberta agora.`};
   let text;
   if(act==='join'){
-    text=`@${user} seu personagem é ${pair.held}. Quer trocar pelo misterioso? !sim ou !nao`;
+    text=(state.hiddenMode?`@${user} seu personagem está oculto 🤫 Quer trocar pelo misterioso? !sim ou !nao`:`@${user} seu personagem é ${pair.held}. Quer trocar pelo misterioso? !sim ou !nao`);
   }else{
     // Cada pessoa decide a sua; pode mudar de ideia até o tempo acabar.
     state.players[id]={user,source,choice:act,at:state.players[id]?.at||now()};
