@@ -343,7 +343,10 @@ async function startRound(index){
   if(index>=state.questions.length)return finishGame();
   await ensureQuestionPtBR(index);
   // Quem jogou na rodada anterior ainda pode ver o !resultado durante a rodada nova.
-  state.prevPlayers=state.players;state.players={};state.streamerChoice=null;
+  state.prevPlayers=state.players;
+  // A escolha anterior (streamer e chat) permanece na rodada nova até a pessoa mudar com !sim / !nao (ou clicando).
+  state.players=Object.fromEntries(Object.entries(state.players||{}).filter(([,v])=>v&&(v.choice==='swap'||v.choice==='keep')).map(([k,v])=>[k,{...v,carried:true}]));
+  if(state.streamerChoice!=='swap'&&state.streamerChoice!=='keep')state.streamerChoice=null;
   state.roundIndex=index;state.phase='answering';state.roundResult=null;state.gameFinished=false;
   const secs=Math.max(5,Number(settings.roundSeconds||25));
   state.roundStartedAt=now();state.roundEndsAt=now()+secs*1000;state.revealEndsAt=null;

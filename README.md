@@ -12,6 +12,8 @@ Todo mundo (streamer e chat) vê o **mesmo** personagem e o **mesmo** misterioso
   - `!sim` (troca) ou `!nao` (não troca). Dá para mudar de ideia até o tempo acabar
   - `!resultado` mostra com qual personagem a pessoa ficou
 
+**A escolha permanece:** o que você (e cada pessoa do chat) escolheu continua valendo nas rodadas seguintes até mudar com `!sim`/`!nao` (ou clicando, no streamer). Na primeira rodada, quem não escolheu fica sem resposta (mantém).
+
 Escolha o título (filmes, séries, animes e desenhos) e o **número de rodadas** no painel `/admin`.
 
 ## Modo oculto 🤫
