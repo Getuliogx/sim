@@ -159,6 +159,7 @@ function normalizeState(s) {
     revealEndsAt:s.revealEndsAt || null,
     players:s.players && typeof s.players === 'object' ? s.players : {},
     prevPlayers:s.prevPlayers && typeof s.prevPlayers === 'object' ? s.prevPlayers : {},
+    holdings:s.holdings && typeof s.holdings === 'object' ? s.holdings : {},
     streamerChoice:['swap','keep'].includes(s.streamerChoice) ? s.streamerChoice : null,
     roundResult:s.roundResult || null,
     gameFinished:!!s.gameFinished,
@@ -196,6 +197,12 @@ function parseAction(raw,source,opts={}){
 function participantId(user,source){
   if(source==='streamer') return 'streamer';
   return `${source || 'chat'}:${normalizeKey(user)}`;
+}
+function isStreamerUser(user){
+  const k=normalizeKey(user);if(!k)return false;
+  const names=[settings.streamerName,process.env.TWITCH_CHANNEL||settings.twitch?.channel,process.env.KICK_CHANNEL||settings.kick?.channel]
+    .map(x=>normalizeKey(String(x||'').replace(/^[#@]/,''))).filter(Boolean);
+  return names.includes(k);
 }
 function sourceLabel(source){ return ({twitch:'Twitch',kick:'Kick',streamer:'Streamer',external:'Chat',test:'Teste'})[source] || safeText(source,20) || 'Chat'; }
 function logEvent(text){ state.eventLog.push({at:now(),text:safeText(text,220)}); state.eventLog=state.eventLog.slice(-80); }
@@ -256,24 +263,33 @@ function broadcast(){
   for(const res of [...sseClients]){ try{res.write(payload)}catch{sseClients.delete(res)} }
 }
 function clearTimers(){ if(roundTimer)clearTimeout(roundTimer); if(revealTimer)clearTimeout(revealTimer); roundTimer=revealTimer=null; }
+function holdingOf(id,pair){return (state.holdings&&state.holdings[id])||pair.held}
+function commitHoldings(q){
+  if(!q||!q.held||!q.mystery)return;
+  state.holdings=state.holdings||{};
+  for(const [id,v] of Object.entries(state.players||{}))state.holdings[id]=v.choice==='swap'?q.mystery.name:(v.held||q.held.name);
+}
 function pairOf(i){
   const q=state.questions[i];
   return q&&q.held&&q.mystery?{held:q.held.name,mystery:q.mystery.name}:null;
 }
 function resultText(user,pair,pl){
   if(!pair)return `@${user} ainda não teve nenhuma revelação.`;
-  if(pl?.choice==='swap')return `@${user} você TROCOU ${pair.held} pelo misterioso e agora é ${pair.mystery}! 🎉`;
-  if(pl?.choice==='keep')return `@${user} você NÃO trocou, continua com ${pair.held}. O misterioso era ${pair.mystery}.`;
-  return `@${user} você não respondeu a tempo e ficou com ${pair.held}. O misterioso era ${pair.mystery}.`;
+  const held=pl?.held||pair.held;
+  if(pl?.choice==='swap')return `@${user} você TROCOU ${held} pelo misterioso e agora é ${pair.mystery}! 🎉`;
+  if(pl?.choice==='keep')return `@${user} você NÃO trocou, continua com ${held}. O misterioso era ${pair.mystery}.`;
+  return `@${user} você não respondeu a tempo e ficou com ${held}. O misterioso era ${pair.mystery}.`;
 }
 // Modo oculto: resumo final de uma pessoa (cabe no limite de ~500 caracteres do chat).
 function hiddenSummary(user,id){
-  const names=[];let played=0;
+  const names=[];let played=0,cur=null;
   state.questions.forEach((q,i)=>{
     if(!q||!q.held||!q.mystery)return;
-    const c=(q.choices||{})[id]?.choice;
-    if(c)played++;
-    names.push(`${i+1}) ${c==='swap'?q.mystery.name:q.held.name}`);
+    const c=(q.choices||{})[id];
+    if(c?.choice)played++;
+    const held=c?.held||cur||q.held.name;
+    cur=c?.choice==='swap'?q.mystery.name:held;
+    names.push(`${i+1}) ${cur}`);
   });
   if(!played)return `@${user} você não participou.`;
   let out=`@${user} seus personagens:`,shown=0;
@@ -312,10 +328,12 @@ function submitAnswer(user, rawAnswer, source='external', opts={}){
   if(!pair) return {accepted:false,reason:'no-question',text:`@${user} não tem rodada aberta agora.`};
   let text;
   if(act==='join'){
-    text=(state.hiddenMode?`@${user} seu personagem está oculto 🤫 Quer trocar pelo misterioso? !sim ou !nao`:`@${user} seu personagem é ${pair.held}. Quer trocar pelo misterioso? !sim ou !nao`);
+    text=(state.hiddenMode?`@${user} seu personagem está oculto 🤫 Quer trocar pelo misterioso? !sim ou !nao`:`@${user} seu personagem é ${holdingOf(id,pair)}. Quer trocar pelo misterioso? !sim ou !nao`);
   }else{
     // Cada pessoa decide a sua; pode mudar de ideia até o tempo acabar.
-    state.players[id]={user,source,choice:act,at:state.players[id]?.at||now()};
+    state.players[id]={user,source,choice:act,held:holdingOf(id,pair),at:state.players[id]?.at||now()};
+    // Se quem digitou !sim / !nao é o próprio dono do canal, vale como a escolha do streamer (a tela final usa essa).
+    if(isStreamerUser(user)){state.streamerChoice=act;logEvent(state.hiddenMode?'Streamer registrou uma escolha (oculta) pelo chat':`Streamer respondeu ${act==='swap'?'SIM (trocar)':'NÃO (manter)'} pelo chat`)}
     text=act==='swap'?`@${user} você trocou! 🔄`:`@${user} você não trocou! ✋`;
     saveStateSoon();
   }
@@ -341,12 +359,23 @@ function buildQuestions(rounds){
 async function startRound(index){
   clearTimers();
   if(index>=state.questions.length)return finishGame();
-  await ensureQuestionPtBR(index);
   // Quem jogou na rodada anterior ainda pode ver o !resultado durante a rodada nova.
-  state.prevPlayers=state.players;
-  // A escolha anterior (streamer e chat) permanece na rodada nova até a pessoa mudar com !sim / !nao (ou clicando).
-  state.players=Object.fromEntries(Object.entries(state.players||{}).filter(([,v])=>v&&(v.choice==='swap'||v.choice==='keep')).map(([k,v])=>[k,{...v,carried:true}]));
-  if(state.streamerChoice!=='swap'&&state.streamerChoice!=='keep')state.streamerChoice=null;
+  state.prevPlayers=state.players;state.players={};state.streamerChoice=null;
+  // O personagem com que o streamer ficou na rodada anterior continua sendo o dele (só muda se trocar).
+  if(index>0){
+    const prev=state.questions[index-1],cur=state.questions[index];
+    if(prev&&cur&&prev.held&&prev.mystery&&prev.swapped!==undefined){
+      const keep=prev.swapped?prev.mystery:prev.held;
+      let mystery=cur.mystery,loc=!!cur.ptbrLocalized;
+      if(!mystery||mystery.id===keep.id||mystery.name===keep.name){
+        const pool=dedupeCharacters(state.characters,state.selectedMedia||{}).filter(c=>c.character&&c.image&&c.imageKind==='character'&&c.id!==keep.id&&c.character!==keep.name);
+        const c=pool.length?pool[Math.floor(Math.random()*pool.length)]:null;
+        if(c){mystery={id:c.id||'',name:c.character,image:c.image,imageCredit:c.imageCredit||''};loc=false}
+      }
+      state.questions[index]={...cur,held:{...keep},mystery,ptbrLocalized:loc};
+    }
+  }
+  await ensureQuestionPtBR(index);
   state.roundIndex=index;state.phase='answering';state.roundResult=null;state.gameFinished=false;
   const secs=Math.max(5,Number(settings.roundSeconds||25));
   state.roundStartedAt=now();state.roundEndsAt=now()+secs*1000;state.revealEndsAt=null;
@@ -362,7 +391,8 @@ function revealAnswer(){
   if(state.hiddenMode&&q){
     // Modo oculto: guarda a escolha de cada pessoa e segue para a próxima rodada SEM revelar o misterioso.
     q.swapped=state.streamerChoice==='swap';q.decided=!!state.streamerChoice;
-    q.choices=Object.fromEntries(Object.entries(state.players||{}).map(([k,v])=>[k,{choice:v.choice,user:v.user,source:v.source}]));
+    q.choices=Object.fromEntries(Object.entries(state.players||{}).map(([k,v])=>[k,{choice:v.choice,held:v.held,user:v.user,source:v.source}]));
+    commitHoldings(q);
     state.roundResult=null;state.phase='locked';state.roundEndsAt=now();state.revealEndsAt=now()+2500;
     logEvent(`Rodada ${state.roundIndex+1}: escolhas travadas (oculto)`);
     saveState();broadcast();
@@ -374,6 +404,7 @@ function revealAnswer(){
     q.swapped=swapped;q.decided=!!state.streamerChoice;
     state.roundResult={swapped,decided:q.decided,finalName:(swapped?q.mystery:q.held).name};
     logEvent(`${swapped?'Streamer trocou':'Streamer NÃO trocou'}: ${q.held.name} • o misterioso era ${q.mystery.name}`);
+    commitHoldings(q);
   }
   state.phase='reveal';state.roundEndsAt=now();state.revealEndsAt=now()+Math.max(2,Number(settings.revealSeconds||8))*1000;
   saveState();broadcast();
@@ -1393,7 +1424,7 @@ function startBackgroundEnrichment(input,loaded){
 }
 
 function applyLoadedMedia(loaded){
-  state.selectedMedia=loaded.media;state.characters=loaded.characters;state.questions=[];state.roundIndex=-1;state.phase='idle';state.players={};state.prevPlayers={};state.streamerChoice=null;state.roundResult=null;state.gameFinished=false;state.eventLog=[];
+  state.selectedMedia=loaded.media;state.characters=loaded.characters;state.questions=[];state.roundIndex=-1;state.phase='idle';state.players={};state.prevPlayers={};state.holdings={};state.streamerChoice=null;state.roundResult=null;state.gameFinished=false;state.eventLog=[];
   logEvent(`${loaded.media.title}: ${loaded.characters.length} personagens carregados`);saveState();broadcast();
 }
 async function selectMedia(b){
@@ -1476,7 +1507,7 @@ async function route(req,res){
       if(b.kick){settings.kick=settings.kick||{};if(b.kick.enabled!==undefined)settings.kick.enabled=!!b.kick.enabled;if(b.kick.channel!==undefined)settings.kick.channel=safeText(b.kick.channel,80).replace(/^@/,'').toLowerCase();if(b.kick.chatroomId!==undefined)settings.kick.chatroomId=String(b.kick.chatroomId||'').replace(/\D/g,'').slice(0,15)}
       saveSettings();reconnectTwitch();reconnectKick();return json(res,200,{ok:true,settings:publicSettings()});
     }
-    if(req.method==='POST'&&p==='/api/game/start'){if(!isAdmin(req,url))return json(res,401,{error:'Chave de administrador inválida.'});const b=await readBody(req);if(!state.selectedMedia)return json(res,400,{error:'Escolha um título primeiro.'});const rounds=clampInt(b.rounds??settings.rounds,1,100);state.questions=buildQuestions(rounds);state.hiddenMode=!!settings.hiddenMode;state.players={};state.prevPlayers={};state.streamerChoice=null;state.roundResult=null;state.roundScoresCommitted=false;state.roundIndex=-1;state.gameFinished=false;state.eventLog=[];await startRound(0);return json(res,200,{ok:true,rounds:state.questions.length})}
+    if(req.method==='POST'&&p==='/api/game/start'){if(!isAdmin(req,url))return json(res,401,{error:'Chave de administrador inválida.'});const b=await readBody(req);if(!state.selectedMedia)return json(res,400,{error:'Escolha um título primeiro.'});const rounds=clampInt(b.rounds??settings.rounds,1,100);state.questions=buildQuestions(rounds);state.hiddenMode=!!settings.hiddenMode;state.players={};state.prevPlayers={};state.holdings={};state.streamerChoice=null;state.roundResult=null;state.roundScoresCommitted=false;state.roundIndex=-1;state.gameFinished=false;state.eventLog=[];await startRound(0);return json(res,200,{ok:true,rounds:state.questions.length})}
     if(req.method==='POST'&&p==='/api/game/next'){if(!isAdmin(req,url))return json(res,401,{error:'Chave de administrador inválida.'});if(!state.questions.length)return json(res,400,{error:'Inicie o jogo primeiro.'});await startRound(state.roundIndex+1);return json(res,200,{ok:true})}
     if(req.method==='POST'&&p==='/api/game/reveal'){if(!isAdmin(req,url))return json(res,401,{error:'Chave de administrador inválida.'});revealAnswer();return json(res,200,{ok:true})}
     if(req.method==='POST'&&p==='/api/game/reset'){if(!isAdmin(req,url))return json(res,401,{error:'Chave de administrador inválida.'});const b=await readBody(req);resetGame(b.keepMedia!==false);return json(res,200,{ok:true})}

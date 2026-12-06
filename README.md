@@ -12,7 +12,7 @@ Todo mundo (streamer e chat) vê o **mesmo** personagem e o **mesmo** misterioso
   - `!sim` (troca) ou `!nao` (não troca). Dá para mudar de ideia até o tempo acabar
   - `!resultado` mostra com qual personagem a pessoa ficou
 
-**A escolha permanece:** o que você (e cada pessoa do chat) escolheu continua valendo nas rodadas seguintes até mudar com `!sim`/`!nao` (ou clicando, no streamer). Na primeira rodada, quem não escolheu fica sem resposta (mantém).
+**O personagem permanece:** o personagem com que você ficou (trocando ou não) é o "seu personagem" na rodada seguinte, e só muda quando você trocar de novo. Vale para cada pessoa do chat também. Se o dono do canal digitar `!sim`/`!nao` no chat, conta como a escolha do streamer.
 
 Escolha o título (filmes, séries, animes e desenhos) e o **número de rodadas** no painel `/admin`.
 
