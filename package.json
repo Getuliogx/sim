@@ -1,6 +1,6 @@
 {
   "name": "troca-ou-mantem",
-  "version": "13.4.1",
+  "version": "13.4.2",
   "private": true,
   "description": "Troca ou Mantém? - jogo de live (Twitch/Kick) com personagem misterioso de filmes, séries, animes e desenhos",
   "type": "commonjs",
