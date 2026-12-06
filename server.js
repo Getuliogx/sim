@@ -21,7 +21,7 @@ const sseClients = new Set();
 const DEFAULT_SETTINGS = {
   tmdbBearerToken:'', rounds:10, roundSeconds:25, revealSeconds:8, autoAdvance:true, hiddenMode:false, streamerName:'Streamer',
   twitch:{enabled:!!process.env.TWITCH_CHANNEL, channel:''},
-  kick:{enabled:!!process.env.KICK_CHANNEL, channel:''}
+  kick:{enabled:!!process.env.KICK_CHANNEL, channel:'', chatroomId:''}
 };
 let settings = (()=>{const s=readJson(SETTINGS_FILE);return {...DEFAULT_SETTINGS,...s,twitch:{...DEFAULT_SETTINGS.twitch,...(s.twitch||{})},kick:{...DEFAULT_SETTINGS.kick,...(s.kick||{})}}})();
 // No plano grátis do Render o arquivo de configurações some a cada reinício; HIDDEN_MODE=1 mantém o modo oculto ligado sempre.
@@ -37,7 +37,10 @@ let twitchReconnectTimer = null;
 let kickSocket = null;
 let kickReconnectTimer = null;
 let kickRetry = 0;
-let kickPusherKey = '32cbd69e4b950bf97679';
+// Chaves públicas do Pusher da Kick (a atual primeiro). Se uma for recusada, o jogo tenta a próxima.
+const kickKeys = [...new Set([process.env.KICK_PUSHER_KEY,'34bf7a0ff419a2a775b9','32cbd69e4b950bf97679'].filter(Boolean))];
+let kickKeyIdx = 0;
+let kickPusherKey = kickKeys[0];
 let twitchStatus = { connected:false, channel:'', lastError:'', detail:'' };
 let kickStatus = { connected:false, channel:'', lastError:'', detail:'' };
 let enrichmentStatus = {active:false,mediaKey:'',startedAt:null,baseCount:0,currentCount:0,detail:''};
@@ -1467,7 +1470,7 @@ async function route(req,res){
       if(b.rounds!==undefined)settings.rounds=clampInt(b.rounds,1,100);if(b.roundSeconds!==undefined)settings.roundSeconds=clampInt(b.roundSeconds,5,300);if(b.revealSeconds!==undefined)settings.revealSeconds=clampInt(b.revealSeconds,2,60);if(b.autoAdvance!==undefined)settings.autoAdvance=!!b.autoAdvance;if(b.hiddenMode!==undefined)settings.hiddenMode=!!b.hiddenMode;if(b.decider!==undefined)settings.decider=b.decider==='streamer'?'streamer':'chat';if(b.streamerName!==undefined)settings.streamerName=normalizeUser(b.streamerName);
       if(b.points){settings.points.first=clampInt(b.points.first,0,100000);settings.points.second=clampInt(b.points.second,0,100000);settings.points.third=clampInt(b.points.third,0,100000);settings.points.fourthPlus=clampInt(b.points.fourthPlus,0,100000)}
       if(b.twitch){settings.twitch=settings.twitch||{};if(b.twitch.enabled!==undefined)settings.twitch.enabled=!!b.twitch.enabled;if(b.twitch.channel!==undefined)settings.twitch.channel=safeText(b.twitch.channel,80).replace(/^#/,'').toLowerCase();delete settings.twitch.botUsername;delete settings.twitch.oauthToken}
-      if(b.kick){settings.kick=settings.kick||{};if(b.kick.enabled!==undefined)settings.kick.enabled=!!b.kick.enabled;if(b.kick.channel!==undefined)settings.kick.channel=safeText(b.kick.channel,80).replace(/^@/,'').toLowerCase()}
+      if(b.kick){settings.kick=settings.kick||{};if(b.kick.enabled!==undefined)settings.kick.enabled=!!b.kick.enabled;if(b.kick.channel!==undefined)settings.kick.channel=safeText(b.kick.channel,80).replace(/^@/,'').toLowerCase();if(b.kick.chatroomId!==undefined)settings.kick.chatroomId=String(b.kick.chatroomId||'').replace(/\D/g,'').slice(0,15)}
       saveSettings();reconnectTwitch();reconnectKick();return json(res,200,{ok:true,settings:publicSettings()});
     }
     if(req.method==='POST'&&p==='/api/game/start'){if(!isAdmin(req,url))return json(res,401,{error:'Chave de administrador inválida.'});const b=await readBody(req);if(!state.selectedMedia)return json(res,400,{error:'Escolha um título primeiro.'});const rounds=clampInt(b.rounds??settings.rounds,1,100);state.questions=buildQuestions(rounds);state.hiddenMode=!!settings.hiddenMode;state.players={};state.prevPlayers={};state.streamerChoice=null;state.roundResult=null;state.roundScoresCommitted=false;state.roundIndex=-1;state.gameFinished=false;state.eventLog=[];await startRound(0);return json(res,200,{ok:true,rounds:state.questions.length})}
@@ -1500,7 +1503,7 @@ function connectTwitch(c){
 }
 function parseTwitchPrivmsg(line){let rest=line,tags={};if(rest.startsWith('@')){const sp=rest.indexOf(' ');for(const item of rest.slice(1,sp).split(';')){const[k,...v]=item.split('=');tags[k]=v.join('=')}rest=rest.slice(sp+1)}const m=rest.match(/^:([^!]+)![^ ]+ PRIVMSG #[^ ]+ :(.*)$/);if(!m)return null;const unescapeTag=v=>String(v||'').replace(/\\s/g,' ').replace(/\\:/g,';').replace(/\\\\/g,'\\').replace(/\\r/g,'').replace(/\\n/g,' ');return{user:unescapeTag(tags['display-name']||m[1]),message:m[2]}}
 
-function kickConfig(){return{enabled:!!settings.kick?.enabled,channel:(process.env.KICK_CHANNEL||settings.kick?.channel||'').replace(/^@/,'').toLowerCase()}}
+function kickConfig(){return{enabled:!!settings.kick?.enabled,channel:(process.env.KICK_CHANNEL||settings.kick?.channel||'').replace(/^@/,'').toLowerCase(),chatroomId:String(process.env.KICK_CHATROOM_ID||settings.kick?.chatroomId||'').replace(/\D/g,'')}}
 async function resolveKickChatroom(slug){
   const urls=[`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`,`https://kick.com/api/v1/channels/${encodeURIComponent(slug)}`];let last;
   for(const u of urls){try{const d=await fetchJson(u,{timeout:10000,headers:{referer:`https://kick.com/${slug}`}});const id=d.chatroom?.id||d.chatroom_id;if(id)return{id:Number(id),channelId:Number(d.id||d.channel_id||0)}}catch(e){last=e}}
@@ -1519,8 +1522,8 @@ function scheduleKickReconnect(){if(kickReconnectTimer)clearTimeout(kickReconnec
 async function connectKick(c){
   if(!c.enabled||!c.channel)return;if(typeof WebSocket==='undefined'){kickStatus={connected:false,channel:c.channel,lastError:'Node.js 22+ necessário para chat direto.',detail:''};broadcast();return}
   try{
-    kickStatus={connected:false,channel:c.channel,lastError:'',detail:'Localizando chat…'};broadcast();const room=await resolveKickChatroom(c.channel);
-    const key=kickPusherKey||await discoverKickPusherKey();const ws=new WebSocket(`wss://ws-us2.pusher.com/app/${key}?protocol=7&client=js&version=8.4.0&flash=false`);kickSocket=ws;
+    kickStatus={connected:false,channel:c.channel,lastError:'',detail:'Localizando chat…'};broadcast();const room=c.chatroomId?{id:Number(c.chatroomId)}:await resolveKickChatroom(c.channel);
+    const key=kickKeys[kickKeyIdx%kickKeys.length];const ws=new WebSocket(`wss://ws-us2.pusher.com/app/${key}?protocol=7&client=js&version=8.4.0&flash=false`);kickSocket=ws;
     ws.addEventListener('open',()=>{kickStatus={connected:false,channel:c.channel,lastError:'',detail:'Conectando ao chat…'};broadcast()});
     ws.addEventListener('message',async ev=>{
       let msg;try{msg=JSON.parse(typeof ev.data==='string'?ev.data:String(ev.data))}catch{return}
@@ -1532,14 +1535,18 @@ async function connectKick(c){
         kickRetry=0;kickStatus={connected:true,channel:c.channel,lastError:'',detail:'Lendo !sim / !nao'};broadcast();return;
       }
       if(msg.event==='pusher:error'){
-        kickStatus={connected:false,channel:c.channel,lastError:'Chave do chat mudou; atualizando…',detail:''};broadcast();try{kickPusherKey=await discoverKickPusherKey()}catch{}try{ws.close()}catch{}return;
+        let pe=msg.data;try{if(typeof pe==='string')pe=JSON.parse(pe)}catch{}
+        kickStatus={connected:false,channel:c.channel,lastError:`Kick recusou a conexão (${pe?.code||'?'}: ${pe?.message||'sem detalhe'}). Tentando outra chave…`,detail:''};broadcast();
+        kickKeyIdx++;
+        if(kickKeyIdx%kickKeys.length===0){try{const k=await discoverKickPusherKey();if(k&&!kickKeys.includes(k)){kickKeys.unshift(k);kickKeyIdx=0}}catch{}}
+        try{ws.close()}catch{}return;
       }
       if(msg.event==='App\\Events\\ChatMessageEvent'||msg.event==='App\\Events\\ChatMessageEventV2'){
         let d=msg.data;try{if(typeof d==='string')d=JSON.parse(d)}catch{return}const user=d?.sender?.username||d?.sender?.slug;const content=d?.content;if(user&&content!==undefined)submitAnswer(user,content,'kick');
       }
     });
-    ws.addEventListener('error',()=>{kickStatus={connected:false,channel:c.channel,lastError:'Erro na conexão Kick.',detail:''};broadcast()});
-    ws.addEventListener('close',()=>{if(kickSocket===ws)kickSocket=null;if(!kickConfig().enabled)return;kickStatus={connected:false,channel:c.channel,lastError:'Reconectando…',detail:''};broadcast();scheduleKickReconnect()});
+    ws.addEventListener('error',()=>{kickStatus={connected:false,channel:c.channel,lastError:'Erro na conexão com o chat da Kick (WebSocket).',detail:''};broadcast()});
+    ws.addEventListener('close',()=>{if(kickSocket===ws)kickSocket=null;if(!kickConfig().enabled)return;kickStatus={connected:false,channel:c.channel,lastError:kickStatus.lastError||'Conexão fechada, reconectando…',detail:''};broadcast();scheduleKickReconnect()});
   }catch(e){kickStatus={connected:false,channel:c.channel,lastError:e.message||'Falha na Kick.',detail:''};broadcast();scheduleKickReconnect()}
 }
 

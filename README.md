@@ -23,6 +23,8 @@ Ligue **Modo oculto** no painel (`/admin`, seção "Rodadas e tempo") antes de c
 
 Para o modo oculto ficar ligado sempre (no Render grátis o painel esquece as configurações quando o serviço reinicia), crie a variável de ambiente `HIDDEN_MODE` = `1`. A versão instalada e o estado do modo oculto aparecem no topo do `/admin` e em `/health`.
 
+**Kick não conecta?** O erro aparece no `/admin`, no card da Kick. Se disser que não achou o chat, abra `https://kick.com/api/v2/channels/SEUCANAL` no navegador, copie o número que vem depois de `"chatroom":{"id":` e cole no campo "ID do chat Kick" do painel (ou na variável `KICK_CHATROOM_ID`). Se a Kick recusar a chave, o jogo tenta as outras sozinho (dá para forçar uma com `KICK_PUSHER_KEY`).
+
 ## Telas
 - OBS: `/game` (só exibe)
 - Streamer: `/game?streamer=1` (mesma tela, com os botões para clicar)
