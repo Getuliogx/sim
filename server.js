@@ -13,6 +13,7 @@ const MEDIA_CACHE = path.join(DATA, 'media-cache');
 
 loadDotEnv(path.join(ROOT, '.env'));
 const PORT = Number(process.env.PORT || 8091);
+const VERSION = (()=>{try{return JSON.parse(fs.readFileSync(path.join(ROOT,'package.json'),'utf8')).version}catch{return '?'}})();
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
 const CHAT_INGEST_KEY = String(process.env.CHAT_INGEST_KEY || '').trim();
 
@@ -23,6 +24,9 @@ const DEFAULT_SETTINGS = {
   kick:{enabled:!!process.env.KICK_CHANNEL, channel:''}
 };
 let settings = (()=>{const s=readJson(SETTINGS_FILE);return {...DEFAULT_SETTINGS,...s,twitch:{...DEFAULT_SETTINGS.twitch,...(s.twitch||{})},kick:{...DEFAULT_SETTINGS.kick,...(s.kick||{})}}})();
+// No plano grátis do Render o arquivo de configurações some a cada reinício; HIDDEN_MODE=1 mantém o modo oculto ligado sempre.
+if(/^(1|true|sim|on)$/i.test(String(process.env.HIDDEN_MODE||'').trim()))settings.hiddenMode=true;
+if(/^(0|false|nao|não|off)$/i.test(String(process.env.HIDDEN_MODE||'').trim()))settings.hiddenMode=false;
 const storedState = readJson(STATE_FILE);
 let state = normalizeState(storedState);
 if(Number(storedState.schemaVersion||0)<9) state=normalizeState({selectedMedia:storedState.selectedMedia,characters:storedState.characters});
@@ -1450,7 +1454,7 @@ async function route(req,res){
   const url=new URL(req.url,`http://${req.headers.host||'localhost'}`);const p=url.pathname;
   if(req.method==='OPTIONS'){res.writeHead(204,{'access-control-allow-origin':'*','access-control-allow-headers':'content-type,x-admin-key,x-chat-key','access-control-allow-methods':'GET,POST,OPTIONS'});return res.end()}
   try{
-    if(req.method==='GET'&&p==='/health')return json(res,200,{ok:true,port:PORT,node:process.version,phase:state.phase,connectors:{twitch:twitchStatus,kick:kickStatus}});
+    if(req.method==='GET'&&p==='/health')return json(res,200,{ok:true,version:VERSION,hiddenModeSetting:!!settings.hiddenMode,hiddenModeNoJogo:!!state.hiddenMode,port:PORT,node:process.version,phase:state.phase,connectors:{twitch:twitchStatus,kick:kickStatus}});
     if(req.method==='GET'&&p==='/api/state')return json(res,200,publicState());
     if(req.method==='GET'&&p==='/events'){res.writeHead(200,{'content-type':'text/event-stream; charset=utf-8','cache-control':'no-cache','connection':'keep-alive','x-accel-buffering':'no'});res.write(`data: ${JSON.stringify(publicState())}\n\n`);sseClients.add(res);req.on('close',()=>sseClients.delete(res));return}
     if(req.method==='GET'&&p==='/api/admin-state'){if(!isAdmin(req,url))return json(res,401,{error:'Chave de administrador inválida.'});const st=characterStats();return json(res,200,{state:publicState(),settings:publicSettings(),characterCount:st.total,imageCharacterCount:st.withImage})}

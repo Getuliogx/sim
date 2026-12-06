@@ -21,6 +21,8 @@ Ligue **Modo oculto** no painel (`/admin`, seção "Rodadas e tempo") antes de c
 - Quando acabam **todas as rodadas** (ex.: 10), a tela mostra **todos os misteriosos que foram**, um card para cada rodada, com a imagem, o nome e se você trocou ou manteve.
 - Depois do fim, cada pessoa digita `!resultado` e o StreamElements responde "@fulano seus personagens: 1) X 2) Y ...".
 
+Para o modo oculto ficar ligado sempre (no Render grátis o painel esquece as configurações quando o serviço reinicia), crie a variável de ambiente `HIDDEN_MODE` = `1`. A versão instalada e o estado do modo oculto aparecem no topo do `/admin` e em `/health`.
+
 ## Telas
 - OBS: `/game` (só exibe)
 - Streamer: `/game?streamer=1` (mesma tela, com os botões para clicar)
