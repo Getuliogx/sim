@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: troca-ou-mantem
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: KICK_CHANNEL
+        sync: false
+      - key: TWITCH_CHANNEL
+        sync: false
+      - key: TMDB_BEARER_TOKEN
+        sync: false
